@@ -5,25 +5,21 @@ from google.oauth2.service_account import Credentials
 from config import SHEET_LINK, TARGET_SHEET
 from datetime import datetime
 
+def get_sheet_client():
+    scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+    creds_json = os.getenv("GOOGLE_CREDENTIALS")
+    if creds_json:
+        service_account_info = json.loads(creds_json)
+        creds = Credentials.from_service_account_info(service_account_info, scopes=scope)
+    else:
+        if not os.path.exists('credentials.json'):
+            raise FileNotFoundError("Không tìm thấy credentials.json và biến GOOGLE_CREDENTIALS")
+        creds = Credentials.from_service_account_file('credentials.json', scopes=scope)
+    return gspread.authorize(creds)
+
 def update_attendance_sheet(emp_code, status, location, username):
     try:
-        scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
-        
-        # Thử đọc credentials từ biến môi trường (cho Render/Cloud)
-        creds_json = os.getenv("GOOGLE_CREDENTIALS")
-        
-        if creds_json:
-            # Nếu có biến môi trường, dùng biến đó
-            service_account_info = json.loads(creds_json)
-            creds = Credentials.from_service_account_info(service_account_info, scopes=scope)
-        else:
-            # Nếu không, dùng file local (cho máy tính cá nhân)
-            if not os.path.exists('credentials.json'):
-                raise FileNotFoundError("Không tìm thấy credentials.json và biến GOOGLE_CREDENTIALS")
-            creds = Credentials.from_service_account_file('credentials.json', scopes=scope)
-            
-        client = gspread.authorize(creds)
-        
+        client = get_sheet_client()
         sheet = client.open_by_url(SHEET_LINK).worksheet(TARGET_SHEET)
         
         now = datetime.now()
@@ -38,5 +34,70 @@ def update_attendance_sheet(emp_code, status, location, username):
         sheet.append_row(row)
         return True
     except Exception as e:
-        print(f"GSheet Error: {e}")
-        return False
+        print(f"GSheet Error (Attendance): {e}")
+        return False
+
+def save_active_report(emp_code, channel_id, message_id):
+    """Lưu ID tin nhắn khi nhân viên báo Available"""
+    try:
+        client = get_sheet_client()
+        workbook = client.open_by_url(SHEET_LINK)
+        
+        # Mở hoặc tạo tab active_reports
+        try:
+            sheet = workbook.worksheet("active_reports")
+        except gspread.exceptions.WorksheetNotFound:
+            sheet = workbook.add_worksheet(title="active_reports", rows="100", cols="3")
+            sheet.append_row(["emp_code", "channel_id", "message_id"])
+
+        sheet.append_row([str(emp_code), str(channel_id), str(message_id)])
+        return True
+    except Exception as e:
+        print(f"GSheet Error (Save): {e}")
+        return False
+
+def get_and_clear_active_reports(emp_code):
+    """Lấy danh sách message_id cũ của nhân viên và xóa khỏi Sheet"""
+    reports = []
+    try:
+        client = get_sheet_client()
+        workbook = client.open_by_url(SHEET_LINK)
+        
+        try:
+            sheet = workbook.worksheet("active_reports")
+        except gspread.exceptions.WorksheetNotFound:
+            return []
+
+        data = sheet.get_all_values()
+        if len(data) <= 1: return [] # Chỉ có header
+
+        new_rows = [data[0]] # Giữ header
+        emp_code_str = str(emp_code)
+
+        for i in range(1, len(data)):
+            if data[i][0] == emp_code_str:
+                reports.append({
+                    "channel_id": data[i][1],
+                    "message_id": int(data[i][2])
+                })
+            else:
+                new_rows.append(data[i])
+        
+        # Cập nhật lại sheet (xóa các hàng đã lấy)
+        if len(reports) > 0:
+            sheet.update('A1', new_rows)
+            # Xóa các dòng thừa phía dưới sau khi update
+            total_rows = len(data)
+            new_total = len(new_rows)
+            if total_rows > new_total:
+                # Lưu ý: gspread update không xóa dòng cũ nếu dữ liệu mới ngắn hơn
+                # Nhưng ở đây ta dùng update A1 với mảng mới, ta cần clear phần còn lại
+                pass 
+            # Cách an toàn hơn: clear toàn bộ và ghi lại
+            sheet.clear()
+            sheet.update('A1', new_rows)
+
+        return reports
+    except Exception as e:
+        print(f"GSheet Error (Clear): {e}")
+        return []

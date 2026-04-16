@@ -14,7 +14,9 @@ SHEET_LINK = os.getenv("SHEET_LINK")
 TARGET_SHEET = "update_attendance"
 
 # Reporting Channels
-CHANNELS = ["@kenhThuNghiem01", "@kenhThuNghiem02"]
+CHANNELS = ["@kenhThuNghiem01",
+"@kenhThuNghiem02",
+"@kenhThuNghiem03","@xiuche_gaigoi_zaigang_lenca"]
 
 # CSV File Path
 EMPLOYEE_CSV = "Thông tin Nhân viên - Nhân viên.csv"
@@ -25,4 +27,4 @@ GEMINI_KEYS = [
     os.getenv("GEMINI_KEY_2"),
     os.getenv("GEMINI_KEY_3"),
     os.getenv("GEMINI_KEY_4")
-]
+]

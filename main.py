@@ -10,7 +10,7 @@ from telegram.ext import (
 )
 from config import BOT_TOKEN, CHANNELS
 from employee_db import get_employee_code
-from gsheet_handler import update_attendance_sheet
+from gsheet_handler import update_attendance_sheet, save_active_report, get_and_clear_active_reports
 
 from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import MessageHandler, filters
@@ -109,25 +109,57 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await query.edit_message_text(confirm_msg, parse_mode='Markdown')
     
+    # --- Logic XÓA TIN NHẮN CŨ ---
+    # Lấy danh sách các tin nhắn Available cũ của nhân viên này và xóa đi
+    old_reports = get_and_clear_active_reports(emp_code)
+    for r in old_reports:
+        try:
+            await context.bot.delete_message(chat_id=r["channel_id"], message_id=r["message_id"])
+            print(f"🗑️ Đã xóa tin nhắn cũ {r['message_id']} tại {r['channel_id']}")
+        except Exception as e:
+            # Lỗi nếu tin nhắn đã quá 48h hoặc đã bị xóa trước đó
+            print(f"⚠️ Không thể xóa tin nhắn {r['message_id']}: {e}")
+    # ----------------------------
+
+    # --- BẢNG TRA CỨU ĐA NGÔN NGỮ (VIỆT - TRUNG - HÀN) ---
+    STATUS_MAP = {
+        "Available": "Available | Sẵn sàng | 有空 | 가능",
+        "Not Available": "Busy | Bận | 忙碌 | 바쁨",
+        "Off duty": "Off Duty | Tan ca | 下班 | 퇴근",
+        "Rest 1 hour": "Rest 1h | Nghỉ 1h | 休息1h | 1h 휴식",
+        "Rest 3 hour": "Rest 3h | Nghỉ 3h | 休息3h | 3h 휴식",
+        "Menstruation": "Rest | Nghỉ | 经期 | 생리"
+    }
+    status_text = STATUS_MAP.get(status, status)
+    # ---------------------------------------------------
+
     # 4. Gửi báo cáo vào kênh công khai
     if status == "Available" and emp_link:
-        # Gửi DUY NHẤT đường link gốc từ file CSV
-        report_text = f"{emp_link}"
+        # Quay lại dạng chỉ có link như bạn muốn, dùng HTML để link luôn bấm được
+        report_text = f'<b>🟢 {status_text} 🟢</b>\n<a href="{emp_link}">{emp_link}</a>'
+        p_mode = 'HTML'
     elif status == "Available":
-        # Nếu chọn Available nhưng không có link thì báo đơn giản
-        report_text = f"🟢 STAFF AVAILABLE: {emp_code} (No link)"
+        report_text = f"<b>🟢 {status_text} 🟢</b>\n👤 ID: <code>{emp_code}</code> (No link)"
+        p_mode = 'HTML'
     else:
-        # Các trạng thái khác thì gửi báo cáo bình thường
-        report_text = f"📢 **STAFF UPDATE**\n👤 Code: {emp_code}\n📍 Location: {location}\n🕒 Status: {status}"
+        # Các trạng thái khác: Hiển thị đa ngôn ngữ
+        report_text = f"📢 <b>STAFF UPDATE</b>\n👤 Code: <code>{emp_code}</code>\n📍 Location: {location}\n🕒 Status: <b>{status_text}</b>"
         if emp_link:
-            report_text += f"\n🔗 **Link:** {emp_link}"
+            report_text += f"\n🔗 <b>Link:</b> {emp_link}"
+        p_mode = 'HTML'
 
     for channel in CHANNELS:
         try:
-            # Nếu là link trực tiếp (Available), không dùng Markdown để tránh mất dấu _
-            p_mode = 'Markdown' if status != "Available" else None
-            await context.bot.send_message(chat_id=channel, text=report_text, parse_mode=p_mode)
+            sent_msg = await context.bot.send_message(
+                chat_id=channel, 
+                text=report_text, 
+                parse_mode=p_mode
+            )
             print(f"✅ Đã gửi báo cáo đến {channel}")
+            
+            # Nếu là trạng thái Available, lưu lại ID để sau này xóa
+            if status == "Available":
+                save_active_report(emp_code, channel, sent_msg.message_id)
            
         except Exception as e:
             print(f"❌ Lỗi gửi kênh {channel}: {e}") # Nếu không thấy tin nhắn, hãy xem lỗi ở đây!
