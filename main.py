@@ -1,4 +1,7 @@
 import logging
+import os
+import threading
+from flask import Flask
 from datetime import datetime, time, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -12,6 +15,17 @@ from gsheet_handler import update_attendance_sheet
 from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import MessageHandler, filters
 
+# Setup Flask for Render Health Check
+server = Flask(__name__)
+
+@server.route('/')
+def home():
+    return "Bot is running!"
+
+def run_flask():
+    # Render cung cấp cổng qua biến môi trường PORT
+    port = int(os.environ.get("PORT", 8080))
+    server.run(host='0.0.0.0', port=port)
 
 # Thiết lập Log
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
@@ -73,8 +87,6 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     status = context.user_data.get('status')
     username = query.from_user.username
     
-  
-
     from employee_db import get_employee_link # Đảm bảo đã import
     # 1. Tìm mã nhân viên
   
@@ -112,9 +124,6 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
            
         except Exception as e:
             print(f"❌ Lỗi gửi kênh {channel}: {e}") # Nếu không thấy tin nhắn, hãy xem lỗi ở đây!
-
-            
-
 
     # 5. Thiết lập nhắc nhở (Logic Scheduler)
     setup_reminders(context, query.from_user.id, status)
@@ -154,6 +163,9 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE):
     await context.bot.send_message(chat_id=context.job.chat_id, text="Please update your status! Use /start to begin.")
 
 def main():
+    # Chạy Flask Server ở thread riêng
+    threading.Thread(target=run_flask, daemon=True).start()
+
     app = Application.builder().token(BOT_TOKEN).build()
     
     conv_handler = ConversationHandler(
@@ -171,4 +183,4 @@ def main():
     app.run_polling()
 
 if __name__ == '__main__':
-    main()
+    main()
