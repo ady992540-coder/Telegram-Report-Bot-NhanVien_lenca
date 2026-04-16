@@ -16,25 +16,25 @@ from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import MessageHandler, filters
 
 # Setup Flask for Render Health Check
-server = Flask(__name__)
+SERVER = Flask(__name__)
 
-@server.route('/')
-def home():
+@SERVER.route('/')
+def HOME():
     return "Bot is running!"
 
-def run_flask():
+def RUN_FLASK():
     # Render cung cấp cổng qua biến môi trường PORT
-    port = int(os.environ.get("PORT", 8080))
-    server.run(host='0.0.0.0', port=port)
+    PORT = int(os.environ.get("PORT", 8080))
+    SERVER.run(host='0.0.0.0', port=PORT)
 
 # Thiết lập Log
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
 # Trạng thái hội thoại
-CHOOSING_STATUS, CHOOSING_LOCATION = range(2)
+CHOOSING_STATUS_, CHOOSING_LOCATION_ = range(2)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
+async def START(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    KEYBOARD = [
         [InlineKeyboardButton("🟢 AVAILABLE (READY) 🟢", callback_data='Available')],
         [InlineKeyboardButton("🔴 NOT AVAILABLE 🔴", callback_data='Not Available')],
         [InlineKeyboardButton("🌙 OFF DUTY (SLEEP) 🌙", callback_data='Off duty')],
@@ -43,17 +43,17 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🏥 MENSTRUATION 🏥", callback_data='Menstruation')],
     ]
 
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    await update.message.reply_text("✨ **WHAT IS YOUR STATUS NOW?** ✨", reply_markup=reply_markup,parse_mode='Markdown')
-    return CHOOSING_STATUS
+    REPLY_MARKUP = InlineKeyboardMarkup(KEYBOARD)
+    await update.message.reply_text("✨ **WHAT IS YOUR STATUS NOW?** ✨", reply_markup=REPLY_MARKUP,parse_mode='Markdown')
+    return CHOOSING_STATUS_
 
-async def status_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    context.user_data['status'] = query.data
+async def STATUS_CALLBACK(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    QUERY = update.callback_query
+    await QUERY.answer()
+    context.user_data['status'] = QUERY.data
     
     # Layout 12 địa điểm chia làm 4 dòng như yêu cầu
-    location_keyboard  = [
+    LOCATION_KEYBOARD  = [
         [InlineKeyboardButton("📍Alabang", callback_data="Alabang"), 
          InlineKeyboardButton("📍Cavite", callback_data="Cavite"), 
          InlineKeyboardButton("📍Makati", callback_data="Makati")],
@@ -67,15 +67,15 @@ async def status_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
          InlineKeyboardButton("📍Angeles City", callback_data="Angeles City"), 
          InlineKeyboardButton("📍Clark", callback_data="Clark")]
     ]
-    reply_markup = InlineKeyboardMarkup(location_keyboard )
-
-    await query.edit_message_text(
+    REPLY_MARKUP = InlineKeyboardMarkup(LOCATION_KEYBOARD )
+ 
+    await QUERY.edit_message_text(
        
-        text=f"✅ Status: {query.data}\n\n✨ **WHERE IS YOUR LOCATION NOW?** ✨",
-        reply_markup=reply_markup,
+        text=f"✅ Status: {QUERY.data}\n\n✨ **WHERE IS YOUR LOCATION NOW?** ✨",
+        reply_markup=REPLY_MARKUP,
         parse_mode='Markdown'
         )
-    return CHOOSING_LOCATION
+    return CHOOSING_LOCATION_
 
 async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
@@ -110,11 +110,12 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.edit_message_text(confirm_msg, parse_mode='Markdown')
     
     # 4. Gửi báo cáo vào kênh công khai
-    if status == "Available":
-        if emp_link:
-            report_text = f"🟢 **STAFF AVAILABLE** 🟢\n👤 ID: {emp_code}\n📍 Location: {location}\n🔗 Link: {emp_link}"
-        else:
-            report_text = f"🟢 **STAFF AVAILABLE** 🟢\n👤 ID: {emp_code}\n📍 Location: {location}\n(Không có link)"
+    if status == "Available" and emp_link:
+        # Gửi DUY NHẤT đường link gốc từ file CSV
+        report_text = f"{emp_link}"
+    elif status == "Available":
+        # Nếu chọn Available nhưng không có link thì báo đơn giản
+        report_text = f"🟢 STAFF AVAILABLE: {emp_code} (No link)"
     else:
         # Các trạng thái khác thì gửi báo cáo bình thường
         report_text = f"📢 **STAFF UPDATE**\n👤 Code: {emp_code}\n📍 Location: {location}\n🕒 Status: {status}"
@@ -123,7 +124,9 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for channel in CHANNELS:
         try:
-            await context.bot.send_message(chat_id=channel, text=report_text, parse_mode='Markdown')
+            # Nếu là link trực tiếp (Available), không dùng Markdown để tránh mất dấu _
+            p_mode = 'Markdown' if status != "Available" else None
+            await context.bot.send_message(chat_id=channel, text=report_text, parse_mode=p_mode)
             print(f"✅ Đã gửi báo cáo đến {channel}")
            
         except Exception as e:
@@ -172,19 +175,19 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     # Chạy Flask Server ở thread riêng
-    threading.Thread(target=run_flask, daemon=True).start()
+    threading.Thread(target=RUN_FLASK, daemon=True).start()
 
     app = Application.builder().token(BOT_TOKEN).build()
     
     conv_handler = ConversationHandler(
-        entry_points=[CommandHandler("start", start)],
+        entry_points=[CommandHandler("start", START)],
         states={
 
-            CHOOSING_STATUS: [CallbackQueryHandler(status_callback)],
-            CHOOSING_LOCATION: [CallbackQueryHandler(location_callback)],
+            CHOOSING_STATUS_: [CallbackQueryHandler(STATUS_CALLBACK)],
+            CHOOSING_LOCATION_: [CallbackQueryHandler(location_callback)],
 
         },
-        fallbacks=[CommandHandler("start", start)],
+        fallbacks=[CommandHandler("start", START)],
     )
     
     app.add_handler(conv_handler)
