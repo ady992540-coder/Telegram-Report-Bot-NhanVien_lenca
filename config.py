@@ -28,3 +28,5 @@ GEMINI_KEYS = [
     os.getenv("GEMINI_KEY_3"),
     os.getenv("GEMINI_KEY_4")
 ]
+
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")

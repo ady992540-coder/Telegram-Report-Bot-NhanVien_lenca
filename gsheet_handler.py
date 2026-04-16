@@ -4,6 +4,7 @@ import json
 from google.oauth2.service_account import Credentials
 from config import SHEET_LINK, TARGET_SHEET
 from datetime import datetime
+import pytz
 
 def get_sheet_client():
     scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
@@ -17,12 +18,16 @@ def get_sheet_client():
         creds = Credentials.from_service_account_file('credentials.json', scopes=scope)
     return gspread.authorize(creds)
 
+def get_now_manila():
+    """Lấy thời gian hiện tại theo múi giờ Asia/Manila (UTC+8)"""
+    return datetime.now(pytz.timezone('Asia/Manila'))
+
 def update_attendance_sheet(emp_code, status, location, username):
     try:
         client = get_sheet_client()
         sheet = client.open_by_url(SHEET_LINK).worksheet(TARGET_SHEET)
         
-        now = datetime.now()
+        now = get_now_manila()
         row = [
             emp_code, 
             status, 
@@ -37,24 +42,33 @@ def update_attendance_sheet(emp_code, status, location, username):
         print(f"GSheet Error (Attendance): {e}")
         return False
 
-def save_active_report(emp_code, channel_id, message_id):
-    """Lưu ID tin nhắn khi nhân viên báo Available"""
+def save_active_reports_bulk(emp_code, reports_data):
+    """Lưu hàng loạt ID tin nhắn vào Sheet trong 1 lần mở duy nhất"""
     try:
+        if not reports_data: return True
+        
         client = get_sheet_client()
         workbook = client.open_by_url(SHEET_LINK)
         
-        # Mở hoặc tạo tab active_reports
         try:
             sheet = workbook.worksheet("active_reports")
         except gspread.exceptions.WorksheetNotFound:
             sheet = workbook.add_worksheet(title="active_reports", rows="100", cols="3")
             sheet.append_row(["emp_code", "channel_id", "message_id"])
 
-        sheet.append_row([str(emp_code), str(channel_id), str(message_id)])
+        rows_to_add = []
+        for r in reports_data:
+            rows_to_add.append([str(emp_code), str(r['channel_id']), str(r['message_id'])])
+        
+        sheet.append_rows(rows_to_add)
         return True
     except Exception as e:
-        print(f"GSheet Error (Save): {e}")
+        print(f"GSheet Error (Bulk Save): {e}")
         return False
+
+def save_active_report(emp_code, channel_id, message_id):
+    """(Cũ - nên dùng bulk) Lưu ID tin nhắn đơn lẻ"""
+    return save_active_reports_bulk(emp_code, [{"channel_id": channel_id, "message_id": message_id}])
 
 def get_and_clear_active_reports(emp_code):
     """Lấy danh sách message_id cũ của nhân viên và xóa khỏi Sheet"""

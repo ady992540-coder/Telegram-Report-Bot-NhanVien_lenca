@@ -1,7 +1,8 @@
-python-telegram-bot
+python-telegram-bot[job-queue]
 pandas
 gspread
 google-auth
 python-dotenv
 Flask
-
+httpx
+pytz

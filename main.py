@@ -8,9 +8,12 @@ from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler, 
     ContextTypes, ConversationHandler
 )
-from config import BOT_TOKEN, CHANNELS
+from config import BOT_TOKEN, CHANNELS, ADMIN_CHAT_ID
 from employee_db import get_employee_code
-from gsheet_handler import update_attendance_sheet, save_active_report, get_and_clear_active_reports
+from gsheet_handler import update_attendance_sheet, save_active_report, get_and_clear_active_reports, save_active_reports_bulk, get_now_manila
+import traceback
+import html
+import json
 
 from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import MessageHandler, filters
@@ -75,6 +78,26 @@ async def STATUS_CALLBACK(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=REPLY_MARKUP,
         parse_mode='Markdown'
         )
+    
+    # --- THIẾT LẬP NHẮC NHỞ CHỌN ĐỊA ĐIỂM (5 PHÚT) ---
+    if context.job_queue:
+        user_id = QUERY.from_user.id
+        job_name = f"loc_remind_{user_id}"
+        
+        # Hủy job cũ nếu có (tránh trùng lặp)
+        current_jobs = context.job_queue.get_jobs_by_name(job_name)
+        for job in current_jobs:
+            job.schedule_removal()
+            
+        # Đặt job mới
+        context.job_queue.run_once(
+            send_location_reminder, 
+            timedelta(minutes=1), 
+            chat_id=user_id, 
+            name=job_name
+        )
+    # -----------------------------------------------
+
     return CHOOSING_LOCATION_
 
 async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -82,6 +105,15 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query # Lấy tín hiệu từ nút bấm Inline
 
     await query.answer()
+
+    # --- HỦY NHẮC NHỞ CHỌN ĐỊA ĐIỂM VÌ ĐÃ CHỌN XONG ---
+    if context.job_queue:
+        user_id = query.from_user.id
+        job_name = f"loc_remind_{user_id}"
+        current_jobs = context.job_queue.get_jobs_by_name(job_name)
+        for job in current_jobs:
+            job.schedule_removal()
+    # -----------------------------------------------
 
     location = query.data
     status = context.user_data.get('status')
@@ -98,16 +130,16 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if success_gsheet:
         print(f"✅ Đã ghi vào GSheet cho nhân viên {emp_code}")
     
-    # 3. Thông báo cho người dùng
-    now = datetime.now()
-
-    confirm_msg = (f"✅ **Update Success!**\n\n"
-                   f"🆔 Code number: `{emp_code}`\n"
-                   f"📊 Status: {status}\n"
-                   f"📍 Location: {location}\n"
-                   f"🕒 Date: {now.strftime('%Y-%m-%d')} Time: {now.strftime('%H:%M:%S')}")
-
-    await query.edit_message_text(confirm_msg, parse_mode='Markdown')
+    # 2. Phản hồi cho nhân viên (Bot Interface)
+    now = get_now_manila()
+    confirm_msg = (
+        f"✅ <b>Update Success!</b>\n\n"
+        f"🆔 Code number: {emp_code}\n"
+        f"📊 Status: {status}\n"
+        f"📍 Location: {location}\n"
+        f"🕒 Date: {now.strftime('%Y-%m-%d')} Time: {now.strftime('%H:%M:%S')}"
+    )
+    await query.edit_message_text(confirm_msg, parse_mode='HTML')
     
     # --- Logic XÓA TIN NHẮN CŨ ---
     # Lấy danh sách các tin nhắn Available cũ của nhân viên này và xóa đi
@@ -121,7 +153,7 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             print(f"⚠️ Không thể xóa tin nhắn {r['message_id']}: {e}")
     # ----------------------------
 
-    # --- BẢNG TRA CỨU ĐA NGÔN NGỮ (VIỆT - TRUNG - HÀN) ---
+    # --- BẢNG TRA CỨU ĐA NGÔN NGỮ ---
     STATUS_MAP = {
         "Available": "Available | Sẵn sàng | 有空 | 가능",
         "Not Available": "Busy | Bận | 忙碌 | 바쁨",
@@ -131,38 +163,49 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Menstruation": "Rest | Nghỉ | 经期 | 생리"
     }
     status_text = STATUS_MAP.get(status, status)
-    # ---------------------------------------------------
-
+    
+    # Nhãn đa ngôn ngữ cho các trường khác
+    L_CODE = "Code | 码 | 코드"
+    L_LOC = "Loc | 地点 | 위치"
+    L_LINK = "Link | 链接 | 링크"
+    # -------------------------------
     # 4. Gửi báo cáo vào kênh công khai
+    sent_reports = [] # Danh sách lưu ID để ghi bulk vào GSheet
+    
     if status == "Available" and emp_link:
         # Quay lại dạng chỉ có link như bạn muốn, dùng HTML để link luôn bấm được
         report_text = f'<b>🟢 {status_text} 🟢</b>\n<a href="{emp_link}">{emp_link}</a>'
-        p_mode = 'HTML'
     elif status == "Available":
-        report_text = f"<b>🟢 {status_text} 🟢</b>\n👤 ID: <code>{emp_code}</code> (No link)"
-        p_mode = 'HTML'
+        report_text = f"<b>🟢 {status_text} 🟢</b>\n👤 {L_CODE}: <code>{emp_code}</code> (No link)"
     else:
-        # Các trạng thái khác: Hiển thị đa ngôn ngữ
-        report_text = f"📢 <b>STAFF UPDATE</b>\n👤 Code: <code>{emp_code}</code>\n📍 Location: {location}\n🕒 Status: <b>{status_text}</b>"
+        # Các trạng thái khác: Hiển thị đa ngôn ngữ đầy đủ
+        report_text = (
+            f"📢 <b>STAFF UPDATE</b>\n"
+            f"👤 {L_CODE}: <code>{emp_code}</code>\n"
+            f"📍 {L_LOC}: {location}\n"
+            f"🕒 Status: <b>{status_text}</b>"
+        )
         if emp_link:
-            report_text += f"\n🔗 <b>Link:</b> {emp_link}"
-        p_mode = 'HTML'
+            report_text += f"\n🔗 <b>{L_LINK}:</b> {emp_link}"
 
     for channel in CHANNELS:
         try:
             sent_msg = await context.bot.send_message(
                 chat_id=channel, 
                 text=report_text, 
-                parse_mode=p_mode
+                parse_mode='HTML'
             )
             print(f"✅ Đã gửi báo cáo đến {channel}")
             
-            # Nếu là trạng thái Available, lưu lại ID để sau này xóa
-            if status == "Available":
-                save_active_report(emp_code, channel, sent_msg.message_id)
+            # Lưu lại ID của tin nhắn vừa gửi (áp dụng cho TẤT CẢ trạng thái)
+            sent_reports.append({"channel_id": channel, "message_id": sent_msg.message_id})
            
         except Exception as e:
-            print(f"❌ Lỗi gửi kênh {channel}: {e}") # Nếu không thấy tin nhắn, hãy xem lỗi ở đây!
+            print(f"❌ Lỗi gửi kênh {channel}: {e}")
+
+    # Cập nhật ID tin nhắn mới nhất vào sheet (Để lần sau xóa)
+    if sent_reports:
+        save_active_reports_bulk(emp_code, sent_reports)
 
     # 5. Thiết lập nhắc nhở (Logic Scheduler)
     setup_reminders(context, query.from_user.id, status)
@@ -173,7 +216,14 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 
+async def send_location_reminder(context: ContextTypes.DEFAULT_TYPE):
+    """Gửi nhắc nhở nếu người dùng quên chọn Địa điểm"""
+    text = "⚠️ <b>REMINDER:</b> You haven't selected a <b>Location</b> yet!\n\nPlease click a location button in the message above to complete your report."
+    await context.bot.send_message(chat_id=context.job.chat_id, text=text, parse_mode='HTML')
+
 def setup_reminders(context, user_id, status):
+    if not context.job_queue:
+        return
     # Hủy các nhắc nhở cũ của người dùng này
     current_jobs = context.job_queue.get_jobs_by_name(str(user_id))
     for job in current_jobs:
@@ -205,11 +255,38 @@ def setup_reminders(context, user_id, status):
 async def send_reminder(context: ContextTypes.DEFAULT_TYPE):
     await context.bot.send_message(chat_id=context.job.chat_id, text="Please update your status! Use /start to begin.")
 
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Hàm tự động bắt lỗi và báo về cho Admin"""
+    logging.error("Exception while handling an update:", exc_info=context.error)
+
+    # Lấy nội dung lỗi (traceback)
+    tb_list = traceback.format_exception(None, context.error, context.error.__traceback__)
+    tb_string = "".join(tb_list)
+
+    # Gom thông tin tin nhắn gây lỗi (nếu có)
+    update_str = update.to_dict() if isinstance(update, Update) else str(update)
+    
+    message = (
+        f"🚨 <b>BOT ERROR REPORT</b> 🚨\n\n"
+        f"<b>Error:</b> <code>{html.escape(str(context.error))}</code>\n\n"
+        f"<b>Traceback:</b>\n<code>{html.escape(tb_string[-3000:])}</code>"
+    )
+
+    # Gửi cho Admin
+    if ADMIN_CHAT_ID:
+        try:
+            await context.bot.send_message(chat_id=ADMIN_CHAT_ID, text=message, parse_mode='HTML')
+        except Exception as e:
+            print(f"Không thể gửi báo lỗi cho Admin: {e}")
+
 def main():
     # Chạy Flask Server ở thread riêng
     threading.Thread(target=RUN_FLASK, daemon=True).start()
 
     app = Application.builder().token(BOT_TOKEN).build()
+    
+    # Đăng ký hàm báo lỗi
+    app.add_error_handler(error_handler)
     
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", START)],
