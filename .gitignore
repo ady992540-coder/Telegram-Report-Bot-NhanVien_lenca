@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+Telegram/
+
+# Secrets
+.env
+credentials.json
+
+# Session files (Telegram)
+*.session
+*.session-journal
+
+# OS files
+.DS_Store
+Thumbs.db
