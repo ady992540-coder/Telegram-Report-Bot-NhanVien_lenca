@@ -110,12 +110,16 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.edit_message_text(confirm_msg, parse_mode='Markdown')
     
     # 4. Gửi báo cáo vào kênh công khai
-    report_text = f"📢 **STAFF UPDATE**\n👤 Code: {emp_code}\n📍 Location: {location}\n🕒 Status: {status}"
-
-    # Nếu tìm thấy link ở cột F, thì cộng thêm vào báo cáo
-    if emp_link:
-        report_text += f"\n🔗 **Link:** {emp_link}"
-
+    if status == "Available":
+        if emp_link:
+            report_text = f"🟢 **STAFF AVAILABLE** 🟢\n👤 ID: {emp_code}\n📍 Location: {location}\n🔗 Link: {emp_link}"
+        else:
+            report_text = f"🟢 **STAFF AVAILABLE** 🟢\n👤 ID: {emp_code}\n📍 Location: {location}\n(Không có link)"
+    else:
+        # Các trạng thái khác thì gửi báo cáo bình thường
+        report_text = f"📢 **STAFF UPDATE**\n👤 Code: {emp_code}\n📍 Location: {location}\n🕒 Status: {status}"
+        if emp_link:
+            report_text += f"\n🔗 **Link:** {emp_link}"
 
     for channel in CHANNELS:
         try:
@@ -129,6 +133,10 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     setup_reminders(context, query.from_user.id, status)
     
     return ConversationHandler.END
+
+
+
+
 
 def setup_reminders(context, user_id, status):
     # Hủy các nhắc nhở cũ của người dùng này
@@ -183,4 +191,4 @@ def main():
     app.run_polling()
 
 if __name__ == '__main__':
-    main()
+    main()
