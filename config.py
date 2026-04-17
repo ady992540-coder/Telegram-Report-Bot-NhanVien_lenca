@@ -16,7 +16,7 @@ TARGET_SHEET = "update_attendance"
 # Reporting Channels
 CHANNELS = ["@kenhThuNghiem01",
 "@kenhThuNghiem02",
-"@kenhThuNghiem03","@xiuche_gaigoi_zaigang_lenca"]
+"@kenhThuNghiem03","@xiuche_gaigoi_zaigang_lenca", "@xiuche_gaigoi_zaigang_02"]
 
 # CSV File Path
 EMPLOYEE_CSV = "Thông tin Nhân viên - Nhân viên.csv"
