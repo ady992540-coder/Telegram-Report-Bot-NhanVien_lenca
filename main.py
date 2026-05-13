@@ -141,17 +141,24 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     await query.edit_message_text(confirm_msg, parse_mode='HTML')
     
-    # --- Logic XÓA TIN NHẮN CŨ ---
-    # Lấy danh sách các tin nhắn Available cũ của nhân viên này và xóa đi
+
+
+
+
+    # --- Logic XÓA TIN NHẮN CŨ (ĐÃ NÂNG CẤP) ---
     old_reports = get_and_clear_active_reports(emp_code)
     for r in old_reports:
         try:
-            await context.bot.delete_message(chat_id=r["channel_id"], message_id=r["message_id"])
-            print(f"🗑️ Đã xóa tin nhắn cũ {r['message_id']} tại {r['channel_id']}")
-        except Exception as e:
-            # Lỗi nếu tin nhắn đã quá 48h hoặc đã bị xóa trước đó
-            print(f"⚠️ Không thể xóa tin nhắn {r['message_id']}: {e}")
-    # ----------------------------
+            # Chỉ cố gắng xóa nếu có đủ thông tin
+            if r.get("channel_id") and r.get("message_id"):
+                await context.bot.delete_message(chat_id=r["channel_id"], message_id=r["message_id"])
+        except Exception:
+            # Hoàn toàn im lặng nếu lỗi để Bot tập trung gửi tin nhắn mới
+            # Không in lỗi ra log nữa để tránh làm rối Henry
+            continue
+
+
+
 
     # --- BẢNG TRA CỨU ĐA NGÔN NGỮ ---
     STATUS_MAP = {
