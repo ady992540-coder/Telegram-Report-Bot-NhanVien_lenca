@@ -179,11 +179,29 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # 4. Gửi báo cáo vào kênh công khai
     sent_reports = [] # Danh sách lưu ID để ghi bulk vào GSheet
     
+  
+
+    # --- BÁO CÁO CHO TRẠNG THÁI AVAILABLE (CẬP NHẬT THÊM ĐỊA ĐIỂM) ---
     if status == "Available" and emp_link:
-        # Quay lại dạng chỉ có link như bạn muốn, dùng HTML để link luôn bấm được
-        report_text = f'<b>🟢 {status_text} 🟢</b>\n<a href="{emp_link}">{emp_link}</a>'
+        # Nếu có link: Hiển thị Trạng thái, Địa điểm và Link bấm được
+        report_text = (
+            f"<b>🟢 {status_text} 🟢</b>\n"
+            f"📍 {L_LOC}: {location}\n"
+            f'<a href="{emp_link}">{emp_link}</a>'
+        )
+
+
+
     elif status == "Available":
-        report_text = f"<b>🟢 {status_text} 🟢</b>\n👤 {L_CODE}: <code>{emp_code}</code> (No link)"
+        # Nếu không có link: Hiển thị Trạng thái, Địa điểm và Mã nhân viên
+        report_text = (
+            f"<b>🟢 {status_text} 🟢</b>\n"
+            f"📍 {L_LOC}: {location}\n"
+            f"👤 {L_CODE}: <code>{emp_code}</code> (No link)"
+        )
+    
+    
+    
     else:
         # Các trạng thái khác: Hiển thị đa ngôn ngữ đầy đủ
         report_text = (
