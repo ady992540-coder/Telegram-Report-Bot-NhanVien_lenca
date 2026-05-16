@@ -7,7 +7,7 @@ from datetime import datetime
 import pytz
 
 def get_sheet_client():
-    scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+    scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/calendar"]
     creds_json = os.getenv("GOOGLE_CREDENTIALS")
     if creds_json:
         service_account_info = json.loads(creds_json)
@@ -114,4 +114,4 @@ def get_and_clear_active_reports(emp_code):
         return reports
     except Exception as e:
         print(f"GSheet Error (Clear): {e}")
-        return []
+        return []

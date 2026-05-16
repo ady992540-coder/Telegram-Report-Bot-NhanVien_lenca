@@ -234,8 +234,29 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # 5. Thiết lập nhắc nhở (Logic Scheduler)
     setup_reminders(context, query.from_user.id, status)
-    
-    return ConversationHandler.END
+
+    try:
+        import subprocess
+        # Chạy ngầm script đồng bộ lịch để không làm chậm bot
+        subprocess.Popen(["python", "sync_calendar.py"])
+        print("🚀 Đã kích hoạt sync_calendar.py")
+    except Exception as e:
+        print(f"❌ Không thể gọi script đồng bộ: {e}")
+
+    return ConversationHandler.END # Chỉ để duy nhất 1 lệnh return ở cuối cùng
+
+
+
+
+
+ 
+
+
+
+
+
+
+
 
 
 
