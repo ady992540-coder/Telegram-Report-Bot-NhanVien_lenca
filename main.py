@@ -238,12 +238,12 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         import subprocess
         # Chạy ngầm script đồng bộ lịch để không làm chậm bot
-         
-        subprocess.Popen("python3 sync_calendar.py", shell=True)
+        result = subprocess.check_output("python3 sync_calendar.py", shell=True, stderr=subprocess.STDOUT)
+        logging.info(f"Output: {result.decode()}")
+        
 
-        print("🚀 Đã kích hoạt sync_calendar.py")
-    except Exception as e:
-        print(f"❌ Không thể gọi script đồng bộ: {e}")
+    except subprocess.CalledProcessError as e:
+        logging.error(f"❌ Lỗi thực thi sync_calendar: {e.output.decode()}")
 
     return ConversationHandler.END # Chỉ để duy nhất 1 lệnh return ở cuối cùng
 
