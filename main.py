@@ -396,70 +396,76 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         except Exception as e:
             print(f"Không thể gửi báo lỗi cho Admin: {e}")
 
-def main():
-    # Chạy Flask Server ở thread riêng
-    threading.Thread(target=RUN_FLASK, daemon=True).start()
 
-    app = Application.builder().token(BOT_TOKEN).build()
-    
-    # Đăng ký hàm báo lỗi
-    app.add_error_handler(error_handler)
-    
-    # Hãy đảm bảo bạn đã import ReplyKeyboardRemove ở đầu file main.py nếu chưa có:
-# from telegram import ReplyKeyboardRemove
 
-async def chặn_nhập_chữ_báo_ca(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Hàm chặn hành vi gõ chữ bằng Tiếng Anh và tắt ô nhập chữ (bàn phím đánh máy) của nhân viên"""
+async def clear_and_remind_location(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    TRIZ Principle 11 (Pre-prepared countermeasure): 
+    Intercepts any typed text/media during location selection, 
+    deletes it instantly, and warns the employee in English.
+    """
     try:
-        # 1. Xóa ngay tin nhắn chữ/ảnh tự gõ để làm sạch màn hình chat
+        # Xóa ngay tin nhắn tay của nhân viên để dọn sạch khung chat
         await update.message.delete()
     except Exception:
         pass
         
-    # 2. Nội dung thông báo bằng Tiếng Anh chuẩn hệ thống
-    thông_báo = (
+    warning_text = (
         "⚠️ <b>WARNING: INCOMPLETE ATTENDANCE REPORT!</b>\n\n"
-        "❌ Manual text typing is NOT allowed.\n"
-        "👉 Please <b>CLICK THE LOCATION BUTTON</b> in the menu above to finish."
+        "❌ Manual text typing is NOT allowed during this step.\n"
+        "👉 Please <b>CLICK THE LOCATION BUTTON</b> in the menu above to finish your report."
     )
     
-    from telegram import ReplyKeyboardRemove
-    # Gửi tin nhắn cảnh báo + Ép buộc ẩn ô đánh máy (Tắt bàn phím gõ chữ của Telegram)
-    cảnh_báo = await update.message.reply_text(
-        text=thông_báo, 
-        parse_mode='HTML',
-        reply_markup=ReplyKeyboardRemove() # Cơ chế xóa ô nhập chữ, ép chỉ được bấm nút Inline
-    )
+    # Gửi thông báo cảnh báo bằng tiếng Anh
+    warning_msg = await update.message.reply_text(text=warning_text, parse_mode='HTML')
     
-    # Tự động xóa tin nhắn cảnh báo này sau 10 giây để giữ box chat sạch sẽ
+    # Đề phòng rác phòng chat: Đặt lịch xóa tin nhắn cảnh báo sau 8 giây
     if context.job_queue:
         context.job_queue.run_once(
-            lambda ctx: ctx.bot.delete_message(chat_id=cảnh_báo.chat_id, message_id=cảnh_báo.message_id),
-            timedelta(seconds=10)
+            delete_temporary_message,
+            timedelta(seconds=8),
+            chat_id=warning_msg.chat_id,
+            data=warning_msg.message_id,
+            name=f"del_warn_{warning_msg.message_id}"
         )
 
+async def delete_temporary_message(context: ContextTypes.DEFAULT_TYPE):
+    """Hàm bổ trợ chạy ngầm để xóa tin nhắn cảnh báo an toàn"""
+    try:
+        await context.bot.delete_message(chat_id=context.job.chat_id, message_id=context.job.data)
+    except Exception:
+        pass
 
-    # --- CẬP NHẬT CONVERSATIONHANDLER ĐỂ ÉP BẤM NÚT ĐỊA ĐIỂM ---
+def main():
+    # 1. Chạy Flask Server ở thread riêng cho Render Health Check
+    threading.Thread(target=RUN_FLASK, daemon=True).start()
+
+    # 2. Khởi tạo Application Telegram Bot
+    app = Application.builder().token(BOT_TOKEN).build()
+    
+    # 3. Đăng ký hàm tự động báo lỗi về cho Admin
+    app.add_error_handler(error_handler)
+    
+    # 4. Cấu hình luồng hội thoại thông minh (Đã ép bộ lọc chặn chữ tiếng Anh)
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", START)],
         states={
             CHOOSING_STATUS_: [CallbackQueryHandler(STATUS_CALLBACK)],
             CHOOSING_LOCATION_: [
                 CallbackQueryHandler(location_callback),
-                # BẪY BẢO MẬT: Nếu nhân viên cố tình gõ chữ, gõ lệnh, gửi ảnh/sticker thay vì bấm nút
+                # BẮT TRỌN GÓI: Nếu nhân viên cố tình gõ chữ/gửi ảnh khi chọn vị trí
                 MessageHandler(
                     filters.TEXT | filters.COMMAND | filters.PHOTO | filters.Sticker.ALL, 
-                    chặn_nhập_chữ_báo_ca
+                    clear_and_remind_location
                 )
             ],
         },
         fallbacks=[CommandHandler("start", START)],
     )
 
-
-
-    
+    # 5. Kích hoạt Handler và bắt đầu chạy nhận sự kiện
     app.add_handler(conv_handler)
+    print("🚀 BOT ĐÃ KHỞI CHẠY VÀ ĐANG QUÉT TIẾN TRÌNH...")
     app.run_polling()
 
 if __name__ == '__main__':
