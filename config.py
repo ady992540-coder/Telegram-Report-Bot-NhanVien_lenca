@@ -6,7 +6,11 @@ load_dotenv()
 
 # Telegram Bot Info
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-API_ID = int(os.getenv("API_ID"))
+
+# Đề phòng trước: Tránh lỗi int() khi biến môi trường bị trống hoặc chưa load kịp
+API_ID_RAW = os.getenv("API_ID")
+
+API_ID = int(API_ID_RAW) if API_ID_RAW and API_ID_RAW.isdigit() else 0
 API_HASH = os.getenv("API_HASH")
 
 # Google Sheet

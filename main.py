@@ -18,6 +18,9 @@ import json
 from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import MessageHandler, filters
 
+# Thêm LinkPreviewOptions vào đoạn import của telegram
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
+
 # Setup Flask for Render Health Check
 SERVER = Flask(__name__)
 
@@ -186,6 +189,7 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Nếu có link: Hiển thị Trạng thái, Địa điểm và Link bấm được
         report_text = (
             f"<b>🟢 {status_text} 🟢</b>\n"
+            f"👤 {L_CODE}: <code>{emp_code}</code>\n"
             f"📍 {L_LOC}: {location}\n"
             f'<a href="{emp_link}">{emp_link}</a>'
         )
@@ -196,8 +200,10 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Nếu không có link: Hiển thị Trạng thái, Địa điểm và Mã nhân viên
         report_text = (
             f"<b>🟢 {status_text} 🟢</b>\n"
+            f"👤 {L_CODE}: <code>{emp_code}</code>\n"
             f"📍 {L_LOC}: {location}\n"
-            f"👤 {L_CODE}: <code>{emp_code}</code> (No link)"
+            f"🔗 {L_LINK}: No link"
+           
         )
     
     
@@ -215,12 +221,26 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for channel in CHANNELS:
         try:
+
+            # Ép cấu hình hiển thị Preview rõ ràng trong code (Nguyên lý Đề phòng trước)
+            preview_settings = LinkPreviewOptions(
+                is_disabled=False,       # KHÔNG ĐƯỢC TẮT Preview
+                prefer_large_media=True, # Ưu tiên hiển thị ảnh Preview to, rõ nét
+                show_above_text=False    # Hiển thị khung ảnh Preview nằm dưới text báo ca
+            )
+
+
             sent_msg = await context.bot.send_message(
                 chat_id=channel, 
                 text=report_text, 
-                parse_mode='HTML'
+                parse_mode='HTML',
+                link_preview_options=preview_settings # Truyền cấu hình ép hiển thị vào đây
+
+
             )
             print(f"✅ Đã gửi báo cáo đến {channel}")
+
+        
             
             # Lưu lại ID của tin nhắn vừa gửi (áp dụng cho TẤT CẢ trạng thái)
             sent_reports.append({"channel_id": channel, "message_id": sent_msg.message_id})
@@ -235,21 +255,24 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # 5. Thiết lập nhắc nhở (Logic Scheduler)
     setup_reminders(context, query.from_user.id, status)
 
+   
+
+    # --- THAY THẾ ĐOẠN SUBPROCESS CŨ BẰNG ASYNC SUBPROCESS (DÒNG ~235) ---
     try:
-        import subprocess
-        # Chạy ngầm script đồng bộ lịch để không làm chậm bot
-        result = subprocess.check_output("python3 sync_calendar.py", shell=True, stderr=subprocess.STDOUT)
-        logging.info(f"Output: {result.decode()}")
-        
+        import asyncio
+        # Chạy ngầm sync_calendar hoàn toàn bất đồng bộ, không làm nghẽn luồng nhận ca của Bot
+        asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                "python3", "sync_calendar.py",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+        )
+        logging.info("🚀 Đã kích hoạt tiến trình chạy ngầm sync_calendar.py thành công")
+    except Exception as e:
+        logging.error(f"❌ Không thể kích hoạt tiến trình chạy ngầm Calendar: {e}")
 
-    except subprocess.CalledProcessError as e:
-        logging.error(f"❌ Lỗi thực thi sync_calendar: {e.output.decode()}")
-
-    return ConversationHandler.END # Chỉ để duy nhất 1 lệnh return ở cuối cùng
-
-
-
-
+    return ConversationHandler.END
 
  
 

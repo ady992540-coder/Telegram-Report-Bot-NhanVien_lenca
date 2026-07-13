@@ -6,7 +6,7 @@ from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 
 # --- CẤU HÌNH ---
-SHEET_URL = "https://docs.google.com/spreadsheets/d/103uW3heFVkI04ZztceLELQHSRqXJZhX85mkPg6oiIyA/edit#gid=1448034609"
+SHEET_URL = os.getenv("SHEET_LINK")
 SHEET_NAME = "update_attendance"
 CALENDAR_ID = "xxinh3041@gmail.com" 
 TIMEZONE = 'Asia/Manila'
