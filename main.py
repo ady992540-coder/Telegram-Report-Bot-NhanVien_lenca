@@ -219,34 +219,80 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if emp_link:
             report_text += f"\n🔗 <b>{L_LINK}:</b> {emp_link}"
 
+
+    # --- ĐOẠN PHÂN TÍCH LINK TELEGRAM THÔNG MINH (CHỐNG CRASH) ---
+    is_tg_link = False
+    source_chat = None
+    source_msg_id = None
+
+    if emp_link and "t.me/" in emp_link:
+        try:
+            # Loại bỏ phần dấu gạch chéo cuối cùng nếu có và chia nhỏ link
+            clean_link = emp_link.strip().split("?")[0]
+            parts = clean_link.split("t.me/")[1].split("/")
+            
+            if len(parts) >= 2:
+                # Trường hợp 1: Link kênh Private kín (Dạng t.me/c/ID_KENH/ID_TIN_NHAN)
+                if parts[0] == "c" and len(parts) >= 3:
+                    # Trong Telegram API, ID kênh Private bắt buộc phải bắt đầu bằng số -100
+                    source_chat = f"-100{parts[1]}"
+                    source_msg_id = int(parts[2])
+                    is_tg_link = True
+                
+                # Trường hợp 2: Link kênh Public công khai (Dạng t.me/USER_NAME/ID_TIN_NHAN)
+                elif parts[0] != "c":
+                    source_chat = f"@{parts[0]}"
+                    source_msg_id = int(parts[1])
+                    is_tg_link = True
+                    
+        except Exception as e:
+            print(f"⚠️ Không thể phân tích link Telegram: {e}")
+
+    # --- ĐOẠN VÒNG LẶP GỬI/CHUYỂN PHÁT TIN NHẮN ---
     for channel in CHANNELS:
         try:
+            # TRƯỜNG HỢP 1: CHUYỂN PHÁT ẢNH GỐC TỪ KÊNH NGUỒN (COPIED MEDIA)
+            if is_tg_link and source_chat and source_msg_id:
+                sent_msg = await context.bot.copy_message(
+                    chat_id=channel,
+                    from_chat_id=source_chat,
+                    message_id=source_msg_id,
+                    caption=report_text, # Đè text báo ca đầy đủ mã nhân viên vào caption ảnh
+                    parse_mode='HTML'
+                )
+                print(f"🚀 Đã chuyển phát ảnh gốc từ {source_chat} sang kênh {channel}")
 
-            # Ép cấu hình hiển thị Preview rõ ràng trong code (Nguyên lý Đề phòng trước)
-            preview_settings = LinkPreviewOptions(
-                is_disabled=False,       # KHÔNG ĐƯỢC TẮT Preview
-                prefer_large_media=True, # Ưu tiên hiển thị ảnh Preview to, rõ nét
-                show_above_text=False    # Hiển thị khung ảnh Preview nằm dưới text báo ca
-            )
-
-
-            sent_msg = await context.bot.send_message(
-                chat_id=channel, 
-                text=report_text, 
-                parse_mode='HTML',
-                link_preview_options=preview_settings # Truyền cấu hình ép hiển thị vào đây
-
-
-            )
-            print(f"✅ Đã gửi báo cáo đến {channel}")
-
-        
+            # TRƯỜNG HỢP 2: GỬI TIN NHẮN VĂN BẢN (LINK YOUTUBE HOẶC TEXT THUẦN)
+            else:
+                preview_settings = LinkPreviewOptions(
+                    is_disabled=False,
+                    prefer_large_media=True,
+                    show_above_text=False
+                )
+                sent_msg = await context.bot.send_message(
+                    chat_id=channel, 
+                    text=report_text, 
+                    parse_mode='HTML',
+                    link_preview_options=preview_settings
+                )
+                print(f"✅ Đã gửi tin nhắn báo ca thường đến {channel}")
             
-            # Lưu lại ID của tin nhắn vừa gửi (áp dụng cho TẤT CẢ trạng thái)
             sent_reports.append({"channel_id": channel, "message_id": sent_msg.message_id})
            
         except Exception as e:
-            print(f"❌ Lỗi gửi kênh {channel}: {e}")
+            print(f"❌ Lỗi xử lý tại kênh {channel}: {e}")
+
+
+
+
+
+
+
+
+
+
+
+
 
     # Cập nhật ID tin nhắn mới nhất vào sheet (Để lần sau xóa)
     if sent_reports:
