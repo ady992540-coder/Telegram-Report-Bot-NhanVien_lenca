@@ -405,16 +405,59 @@ def main():
     # Đăng ký hàm báo lỗi
     app.add_error_handler(error_handler)
     
+    # Hãy đảm bảo bạn đã import ReplyKeyboardRemove ở đầu file main.py nếu chưa có:
+# from telegram import ReplyKeyboardRemove
+
+async def chặn_nhập_chữ_báo_ca(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Hàm chặn hành vi gõ chữ bằng Tiếng Anh và tắt ô nhập chữ (bàn phím đánh máy) của nhân viên"""
+    try:
+        # 1. Xóa ngay tin nhắn chữ/ảnh tự gõ để làm sạch màn hình chat
+        await update.message.delete()
+    except Exception:
+        pass
+        
+    # 2. Nội dung thông báo bằng Tiếng Anh chuẩn hệ thống
+    thông_báo = (
+        "⚠️ <b>WARNING: INCOMPLETE ATTENDANCE REPORT!</b>\n\n"
+        "❌ Manual text typing is NOT allowed.\n"
+        "👉 Please <b>CLICK THE LOCATION BUTTON</b> in the menu above to finish."
+    )
+    
+    from telegram import ReplyKeyboardRemove
+    # Gửi tin nhắn cảnh báo + Ép buộc ẩn ô đánh máy (Tắt bàn phím gõ chữ của Telegram)
+    cảnh_báo = await update.message.reply_text(
+        text=thông_báo, 
+        parse_mode='HTML',
+        reply_markup=ReplyKeyboardRemove() # Cơ chế xóa ô nhập chữ, ép chỉ được bấm nút Inline
+    )
+    
+    # Tự động xóa tin nhắn cảnh báo này sau 10 giây để giữ box chat sạch sẽ
+    if context.job_queue:
+        context.job_queue.run_once(
+            lambda ctx: ctx.bot.delete_message(chat_id=cảnh_báo.chat_id, message_id=cảnh_báo.message_id),
+            timedelta(seconds=10)
+        )
+
+
+    # --- CẬP NHẬT CONVERSATIONHANDLER ĐỂ ÉP BẤM NÚT ĐỊA ĐIỂM ---
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", START)],
         states={
-
             CHOOSING_STATUS_: [CallbackQueryHandler(STATUS_CALLBACK)],
-            CHOOSING_LOCATION_: [CallbackQueryHandler(location_callback)],
-
+            CHOOSING_LOCATION_: [
+                CallbackQueryHandler(location_callback),
+                # BẪY BẢO MẬT: Nếu nhân viên cố tình gõ chữ, gõ lệnh, gửi ảnh/sticker thay vì bấm nút
+                MessageHandler(
+                    filters.TEXT | filters.COMMAND | filters.PHOTO | filters.Sticker.ALL, 
+                    chặn_nhập_chữ_báo_ca
+                )
+            ],
         },
         fallbacks=[CommandHandler("start", START)],
     )
+
+
+
     
     app.add_handler(conv_handler)
     app.run_polling()
