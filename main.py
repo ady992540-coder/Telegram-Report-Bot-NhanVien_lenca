@@ -451,17 +451,25 @@ def main():
         entry_points=[CommandHandler("start", START)],
         states={
             CHOOSING_STATUS_: [CallbackQueryHandler(STATUS_CALLBACK)],
+            
+          
+            
+                    
             CHOOSING_LOCATION_: [
-                CallbackQueryHandler(location_callback),
-                # BẮT TRỌN GÓI: Nếu nhân viên cố tình gõ chữ/gửi ảnh khi chọn vị trí
-                MessageHandler(
-                    filters.TEXT | filters.COMMAND | filters.PHOTO | filters.Sticker.ALL, 
-                    clear_and_remind_location
+                        CallbackQueryHandler(location_callback),
+                        # BẪY AN TOÀN: Nếu gõ chữ/gửi ảnh thì chặn, nhưng nếu gõ lệnh /start thì cho qua để reset ca mới
+                        MessageHandler(
+                            (filters.TEXT | filters.COMMAND | filters.PHOTO | filters.Sticker.ALL) & ~filters.Regex(r"^/start$"), 
+                            clear_and_remind_location
                 )
             ],
+                    
+            
         },
         fallbacks=[CommandHandler("start", START)],
     )
+
+    
 
     # 5. Kích hoạt Handler và bắt đầu chạy nhận sự kiện
     app.add_handler(conv_handler)
