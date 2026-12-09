@@ -1,3 +1,4 @@
+import sys
 import logging
 import os
 import threading
@@ -309,7 +310,7 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Chạy ngầm sync_calendar hoàn toàn bất đồng bộ, không làm nghẽn luồng nhận ca của Bot
         asyncio.create_task(
             asyncio.create_subprocess_exec(
-                "python3", "sync_calendar.py",
+                sys.executable, "sync_calendar.py",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
