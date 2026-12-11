@@ -1,47 +1,120 @@
-import pandas as pd
-from config import EMPLOYEE_CSV
+"""Tra cứu nhân viên trực tiếp từ tab `Nhân viên` trên Google Sheet.
+
+Thay thế file CSV: dữ liệu luôn là bản mới nhất trên đám mây, không cần
+git pull/push khi thêm hoặc sửa nhân viên.
+
+Cột dùng trong tab `Nhân viên`:
+    A = mã KTV (ví dụ 074)
+    C = username Telegram (ví dụ @aliyah2745)
+    E = username Telegram dự phòng
+    F = link ảnh
+"""
+
+import json
+import os
+import re
+import time
+
+from google.oauth2.service_account import Credentials
+from googleapiclient.discovery import build
+
+from config import EMPLOYEE_TAB, SHEET_LINK
+
+SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+CACHE_TTL = 60  # giây; đủ nhanh mà không gọi API liên tục
+SID_RE = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]+)")
+
+_service = None
+_rows = None
+_rows_at = 0.0
+
+
+def _spreadsheet_id():
+    if not SHEET_LINK:
+        raise RuntimeError("Thiếu biến môi trường SHEET_LINK")
+    match = SID_RE.search(SHEET_LINK)
+    if not match:
+        raise RuntimeError("SHEET_LINK không đúng định dạng Google Sheet")
+    return match.group(1)
+
+
+def _get_service():
+    global _service
+    if _service is not None:
+        return _service
+
+    raw = os.getenv("GOOGLE_CREDENTIALS")
+    if raw:
+        info = json.loads(raw)
+        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+    else:
+        creds = Credentials.from_service_account_file(
+            "credentials.json", scopes=SCOPES
+        )
+
+    _service = build("sheets", "v4", credentials=creds, cache_discovery=False)
+    return _service
+
+
+def _load_rows(force=False):
+    global _rows, _rows_at
+    now = time.monotonic()
+    if not force and _rows is not None and (now - _rows_at) < CACHE_TTL:
+        return _rows
+
+    result = (
+        _get_service()
+        .spreadsheets()
+        .values()
+        .get(spreadsheetId=_spreadsheet_id(), range=f"'{EMPLOYEE_TAB}'!A1:F")
+        .execute()
+    )
+    _rows = result.get("values", [])
+    _rows_at = now
+    return _rows
+
+
+def _norm(value):
+    return f"@{str(value or '').strip().replace('@', '')}".lower()
+
+
+def _find(username, force=False):
+    if not username:
+        return None
+
+    want = _norm(username)
+    for row in _load_rows(force=force)[1:]:
+        if len(row) < 6:
+            row = row + [""] * (6 - len(row))
+        if _norm(row[2]) == want or _norm(row[4]) == want:
+            code = str(row[0]).strip()
+            link = str(row[5]).strip() or None
+            return code, link
+    return None
+
+
+def clear_cache():
+    """Xóa cache để lần gọi sau đọc lại ngay từ Google Sheet."""
+    global _rows, _rows_at
+    _rows = None
+    _rows_at = 0.0
+
 
 def get_employee_code(username):
+    """Trả về (mã, link ảnh). Không tìm thấy -> ("Not Found", None)."""
     if not username:
-        return "Unknown"
-    
-    # Đảm bảo username có dấu @
-    username = f"@{username.replace('@', '')}"
-    
-    try:
-        # Đọc file CSV (Bỏ qua dòng đầu nếu cần, ở đây giả định dòng 1 là header)
-        df = pd.read_csv(EMPLOYEE_CSV, dtype=str)
-        
-        # Tìm kiếm trong cột C (Index 2) hoặc cột E (Index 4)
-        # Lưu ý: Tên cột trong file của bạn có thể chứa khoảng trắng
-        result = df[(df.iloc[:, 2] == username) | (df.iloc[:, 4] == username)]
-        
-        if not result.empty:
-            # Lấy mã số ở cột A và xóa dấu .0
-            code = str(result.iloc[0, 0]).replace('.0', '')
-            # Lấy link ở cột F (Index 5: A=0, B=1, C=2, D=3, E=4, F=5)
-            link = result.iloc[0, 5]
-            return code, link
+        return "Unknown", None
 
-        return "Not Found"
-    except Exception as e:
-        print(f"Error reading CSV: {e}")
-        return "Error"
+    try:
+        found = _find(username)
+        if found is None:
+            # Nhân viên mới có thể vừa được thêm -> đọc lại một lần
+            found = _find(username, force=True)
+        return found or ("Not Found", None)
+    except Exception as exc:
+        print(f"Error reading Google Sheet: {exc}")
+        return "Error", None
+
 
 def get_employee_link(username):
-    if not username: return None
-    username = f"@{username.replace('@', '')}"
-    try:
-        # Đọc file CSV
-        df = pd.read_csv(EMPLOYEE_CSV, dtype=str)
-        # Tìm nhân viên dựa trên Username
-        result = df[(df.iloc[:, 2] == username) | (df.iloc[:, 4] == username)]
-        
-        if not result.empty:
-            # Cột F tương ứng với Index 5 (A=0, B=1, C=2, D=3, E=4, F=5)
-            link = result.iloc[0, 5]
-            return link if pd.notna(link) else None
-        return None
-    except Exception as e:
-        print(f"Error reading link from CSV: {e}")
-        return None
+    return get_employee_code(username)[1]
