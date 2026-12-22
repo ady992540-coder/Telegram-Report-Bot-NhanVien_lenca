@@ -56,22 +56,31 @@ def _get_service():
     return _service
 
 
-def _load_rows(force=False):
+def _load_rows(force=False, retries=3):
     global _rows, _rows_at
     now = time.monotonic()
     if not force and _rows is not None and (now - _rows_at) < CACHE_TTL:
         return _rows
 
-    result = (
-        _get_service()
-        .spreadsheets()
-        .values()
-        .get(spreadsheetId=_spreadsheet_id(), range=f"'{EMPLOYEE_TAB}'!A1:F")
-        .execute()
-    )
-    _rows = result.get("values", [])
-    _rows_at = now
-    return _rows
+    last_exc = None
+    for attempt in range(retries):
+        try:
+            result = (
+                _get_service()
+                .spreadsheets()
+                .values()
+                .get(spreadsheetId=_spreadsheet_id(),
+                     range=f"'{EMPLOYEE_TAB}'!A1:F")
+                .execute()
+            )
+            _rows = result.get("values", [])
+            _rows_at = now
+            return _rows
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries - 1:
+                time.sleep(1.5 * (attempt + 1))
+    raise last_exc
 
 
 def _norm(value):
@@ -101,7 +110,11 @@ def clear_cache():
 
 
 def get_employee_code(username):
-    """Trả về (mã, link ảnh). Không tìm thấy -> ("Not Found", None)."""
+    """Trả về (mã, link ảnh). Không tìm thấy -> ("Not Found", None).
+
+    Đọc Sheet lỗi sau khi thử lại -> (None, None): bot không được ghi mã giả
+    như "Error" vào tab update_attendance.
+    """
     if not username:
         return "Unknown", None
 
@@ -113,7 +126,7 @@ def get_employee_code(username):
         return found or ("Not Found", None)
     except Exception as exc:
         print(f"Error reading Google Sheet: {exc}")
-        return "Error", None
+        return None, None
 
 
 def get_employee_link(username):

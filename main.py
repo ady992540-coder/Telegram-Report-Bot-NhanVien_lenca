@@ -128,7 +128,15 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
   
 
     emp_code, emp_link = get_employee_code(username)
-    
+
+    if not emp_code or str(emp_code).strip() in ("Error", "Unknown"):
+        await query.edit_message_text(
+            "⚠️ <b>Không tra được mã nhân viên lúc này.</b>\n"
+            "Vui lòng thử lại sau 1–2 phút.",
+            parse_mode='HTML',
+        )
+        return
+
     # 2. Lưu vào Google Sheet
     success_gsheet = update_attendance_sheet(emp_code, status, location, username)
     if success_gsheet:

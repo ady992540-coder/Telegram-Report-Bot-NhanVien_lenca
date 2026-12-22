@@ -22,14 +22,20 @@ def get_now_manila():
     """Lấy thời gian hiện tại theo múi giờ Asia/Manila (UTC+8)"""
     return datetime.now(pytz.timezone('Asia/Manila'))
 
+INVALID_EMPLOYEE_CODES = {"", "error", "unknown", "not found", "none"}
+
 def update_attendance_sheet(emp_code, status, location, username):
+    code = str(emp_code or "").strip()
+    if code.lower() in INVALID_EMPLOYEE_CODES:
+        print(f"⚠️ Bỏ ghi update_attendance: mã không hợp lệ {emp_code!r} (@{username})")
+        return False
     try:
         client = get_sheet_client()
         sheet = client.open_by_url(SHEET_LINK).worksheet(TARGET_SHEET)
-        
+
         now = get_now_manila()
         row = [
-            emp_code, 
+            code,
             status, 
             location, 
             f"@{username}", 
