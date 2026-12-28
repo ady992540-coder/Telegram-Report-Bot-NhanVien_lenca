@@ -122,12 +122,13 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     location = query.data
     status = context.user_data.get('status')
     username = query.from_user.username
+    user_id = query.from_user.id
     
     from employee_db import get_employee_link # Đảm bảo đã import
-    # 1. Tìm mã nhân viên
+    # 1. Tìm mã nhân viên (ưu tiên ID Telegram ở cột D, không đổi khi đổi username)
   
 
-    emp_code, emp_link = get_employee_code(username)
+    emp_code, emp_link = get_employee_code(username, user_id)
 
     if not emp_code or str(emp_code).strip() in ("Error", "Unknown"):
         await query.edit_message_text(
@@ -138,7 +139,7 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # 2. Lưu vào Google Sheet
-    success_gsheet = update_attendance_sheet(emp_code, status, location, username)
+    success_gsheet = update_attendance_sheet(emp_code, status, location, username or str(user_id))
     if success_gsheet:
         print(f"✅ Đã ghi vào GSheet cho nhân viên {emp_code}")
     

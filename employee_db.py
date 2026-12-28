@@ -6,6 +6,7 @@ git pull/push khi thêm hoặc sửa nhân viên.
 Cột dùng trong tab `Nhân viên`:
     A = mã KTV (ví dụ 074)
     C = username Telegram (ví dụ @aliyah2745)
+    D = ID Telegram (số; không đổi khi nhân viên đổi username)
     E = username Telegram dự phòng
     F = link ảnh
 """
@@ -87,7 +88,32 @@ def _norm(value):
     return f"@{str(value or '').strip().replace('@', '')}".lower()
 
 
-def _find(username, force=False):
+def _norm_id(value):
+    """Chỉ giữ chữ số của ID Telegram (bỏ khoảng trắng, chữ 'ID'...)."""
+    return "".join(ch for ch in str(value or "").strip() if ch.isdigit())
+
+
+def _find_by_id(user_id, force=False):
+    want = _norm_id(user_id)
+    if not want:
+        return None
+
+    for row in _load_rows(force=force)[1:]:
+        if len(row) < 6:
+            row = row + [""] * (6 - len(row))
+        if _norm_id(row[3]) == want:
+            code = str(row[0]).strip()
+            link = str(row[5]).strip() or None
+            return code, link
+    return None
+
+
+def _find(username, user_id=None, force=False):
+    # Ưu tiên ID Telegram (cột D) vì ID không đổi khi nhân viên đổi username.
+    found = _find_by_id(user_id, force=force)
+    if found is not None:
+        return found
+
     if not username:
         return None
 
@@ -109,25 +135,28 @@ def clear_cache():
     _rows_at = 0.0
 
 
-def get_employee_code(username):
+def get_employee_code(username=None, user_id=None):
     """Trả về (mã, link ảnh). Không tìm thấy -> ("Not Found", None).
+
+    Tra theo ID Telegram (cột D) trước, sau đó mới theo username (cột C/E),
+    để nhân viên đổi username vẫn cập nhật được.
 
     Đọc Sheet lỗi sau khi thử lại -> (None, None): bot không được ghi mã giả
     như "Error" vào tab update_attendance.
     """
-    if not username:
+    if not username and not user_id:
         return "Unknown", None
 
     try:
-        found = _find(username)
+        found = _find(username, user_id)
         if found is None:
             # Nhân viên mới có thể vừa được thêm -> đọc lại một lần
-            found = _find(username, force=True)
+            found = _find(username, user_id, force=True)
         return found or ("Not Found", None)
     except Exception as exc:
         print(f"Error reading Google Sheet: {exc}")
         return None, None
 
 
-def get_employee_link(username):
-    return get_employee_code(username)[1]
+def get_employee_link(username=None, user_id=None):
+    return get_employee_code(username, user_id)[1]
