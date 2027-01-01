@@ -48,6 +48,42 @@ def update_attendance_sheet(emp_code, status, location, username):
         print(f"GSheet Error (Attendance): {e}")
         return False
 
+CHAT_ID_SHEET = "chat_id_nhan_vien"
+
+
+def save_chat_id(username, chat_id, ten=""):
+    """Lưu/cập nhật cặp username <-> chat_id (ID số Telegram) vào tab chat_id_nhan_vien."""
+    try:
+        client = get_sheet_client()
+        workbook = client.open_by_url(SHEET_LINK)
+        try:
+            sheet = workbook.worksheet(CHAT_ID_SHEET)
+        except gspread.exceptions.WorksheetNotFound:
+            sheet = workbook.add_worksheet(title=CHAT_ID_SHEET, rows="1000", cols="4")
+            sheet.append_row(["USERNAME", "CHAT_ID", "TEN", "CAP_NHAT"])
+
+        uname_raw = str(username or "").strip().lstrip("@")
+        uname = f"@{uname_raw}" if uname_raw else ""
+        cid = str(chat_id or "").strip()
+        if not cid:
+            return False
+        now = get_now_manila().strftime("%Y-%m-%d %H:%M:%S")
+
+        data = sheet.get_all_values()
+        for i, row in enumerate(data[1:], start=2):
+            row = row + [""] * (4 - len(row))
+            cung_cid = str(row[1]).strip() == cid
+            cung_uname = bool(uname) and str(row[0]).strip().lower() == uname.lower()
+            if cung_cid or cung_uname:
+                sheet.update(f"A{i}:D{i}", [[uname or str(row[0]).strip(), cid, ten or str(row[2]).strip(), now]])
+                return True
+        sheet.append_row([uname, cid, ten or "", now])
+        return True
+    except Exception as e:
+        print(f"GSheet Error (Chat ID): {e}")
+        return False
+
+
 def save_active_reports_bulk(emp_code, reports_data):
     """Lưu hàng loạt ID tin nhắn vào Sheet trong 1 lần mở duy nhất"""
     try:

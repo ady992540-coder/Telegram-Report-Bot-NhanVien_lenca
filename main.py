@@ -11,7 +11,10 @@ from telegram.ext import (
 )
 from config import BOT_TOKEN, CHANNELS, ADMIN_CHAT_ID
 from employee_db import get_employee_code
-from gsheet_handler import update_attendance_sheet, save_active_report, get_and_clear_active_reports, save_active_reports_bulk, get_now_manila
+from employee_guard import (
+    kiem_tra_nhan_vien, cau_chan_nguoi_la, TRANG_THAI_NHAN_VIEN,
+)
+from gsheet_handler import update_attendance_sheet, save_active_report, get_and_clear_active_reports, save_active_reports_bulk, get_now_manila, save_chat_id
 import traceback
 import html
 import json
@@ -40,7 +43,58 @@ logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s
 # Trạng thái hội thoại
 CHOOSING_STATUS_, CHOOSING_LOCATION_ = range(2)
 
+
+async def gui_cau_chan(query, context, trang_thai):
+    """Trả câu tiếng Anh cho người không có trong tab Nhân viên hoặc đã bị đuổi việc."""
+    cau = cau_chan_nguoi_la(trang_thai)
+    try:
+        await query.edit_message_text(text=cau)
+    except Exception:
+        await context.bot.send_message(chat_id=query.from_user.id, text=cau)
+
+
+async def tra_loi_nguoi_la(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Người lạ nhắn bất kì nội dung gì (không phải /start) cũng bị nhắc."""
+    _u = update.effective_user
+    if not _u:
+        return
+    _, _, trang_thai = kiem_tra_nhan_vien(
+        getattr(_u, "username", None), getattr(_u, "id", None))
+    if trang_thai == TRANG_THAI_NHAN_VIEN:
+        return
+    print(f"⛔ Chặn người lạ @{getattr(_u, 'username', None)} "
+          f"(ID {getattr(_u, 'id', None)}) dùng bot")
+    if update.message:
+        await update.message.reply_text(cau_chan_nguoi_la(trang_thai))
+
+
 async def START(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    _u = update.effective_user
+    username = getattr(_u, "username", None)
+    user_id = getattr(_u, "id", None)
+    _, _, trang_thai = kiem_tra_nhan_vien(username, user_id)
+    if trang_thai != TRANG_THAI_NHAN_VIEN:
+        print(f"⛔ Chặn người lạ @{username} (ID {user_id}) dùng bot")
+        await update.message.reply_text(cau_chan_nguoi_la(trang_thai))
+        return ConversationHandler.END
+
+    # Lưu chat_id (ID số) mỗi khi nhân viên nhấn /start
+    try:
+        _ten = " ".join(x for x in [getattr(_u, "first_name", ""), getattr(_u, "last_name", "")] if x)
+        save_chat_id(username, user_id, _ten)
+    except Exception as e:
+        print(f"Không lưu được chat_id: {e}")
+
+    # Bàn phím dưới cùng có nút /start luôn hiện để nhân viên bấm bất kì lúc nào
+    try:
+        await update.message.reply_text(
+            "Tap the /start button below anytime to update your status.",
+            reply_markup=ReplyKeyboardMarkup([["/start"]], resize_keyboard=True, is_persistent=True),
+        )
+    except Exception as e:
+        print(f"Không gửi được nút /start: {e}")
+
+
     KEYBOARD = [
         [InlineKeyboardButton("🟢 AVAILABLE (READY) 🟢", callback_data='Available')],
         [InlineKeyboardButton("🔴 NOT AVAILABLE 🔴", callback_data='Not Available')],
@@ -57,6 +111,14 @@ async def START(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def STATUS_CALLBACK(update: Update, context: ContextTypes.DEFAULT_TYPE):
     QUERY = update.callback_query
     await QUERY.answer()
+    _u = QUERY.from_user
+    _, _, trang_thai = kiem_tra_nhan_vien(
+        getattr(_u, "username", None), getattr(_u, "id", None))
+    if trang_thai != TRANG_THAI_NHAN_VIEN:
+        print(f"⛔ Chặn người lạ @{getattr(_u, 'username', None)} "
+              f"(ID {getattr(_u, 'id', None)}) dùng bot")
+        await gui_cau_chan(QUERY, context, trang_thai)
+        return ConversationHandler.END
     context.user_data['status'] = QUERY.data
     
     # Layout 12 địa điểm chia làm 4 dòng như yêu cầu
@@ -110,6 +172,15 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await query.answer()
 
+    _u = query.from_user
+    username = _u.username
+    user_id = _u.id
+    emp_code, emp_link, trang_thai = kiem_tra_nhan_vien(username, user_id)
+    if trang_thai != TRANG_THAI_NHAN_VIEN:
+        print(f"⛔ Chặn người lạ @{username} (ID {user_id}) dùng bot")
+        await gui_cau_chan(query, context, trang_thai)
+        return ConversationHandler.END
+
     # --- HỦY NHẮC NHỞ CHỌN ĐỊA ĐIỂM VÌ ĐÃ CHỌN XONG ---
     if context.job_queue:
         user_id = query.from_user.id
@@ -121,14 +192,19 @@ async def location_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     location = query.data
     status = context.user_data.get('status')
-    username = query.from_user.username
-    user_id = query.from_user.id
+
+    # Lưu lại chat_id mỗi khi nhân viên gửi trạng thái (để gửi tin/ảnh/video sau này)
+    try:
+        _ten = " ".join(x for x in [getattr(_u, "first_name", ""), getattr(_u, "last_name", "")] if x)
+        save_chat_id(username, user_id, _ten)
+    except Exception as e:
+        print(f"Không lưu được chat_id: {e}")
+
     
-    from employee_db import get_employee_link # Đảm bảo đã import
     # 1. Tìm mã nhân viên (ưu tiên ID Telegram ở cột D, không đổi khi đổi username)
   
 
-    emp_code, emp_link = get_employee_code(username, user_id)
+    # mã nhân viên và link ảnh đã lấy từ employee_guard.kiem_tra_nhan_vien
 
     if not emp_code or str(emp_code).strip() in ("Error", "Unknown"):
         await query.edit_message_text(
@@ -483,6 +559,8 @@ def main():
 
     # 5. Kích hoạt Handler và bắt đầu chạy nhận sự kiện
     app.add_handler(conv_handler)
+    # Người lạ / người đã bị đuổi việc nhắn bất kì nội dung gì cũng nhận câu trả lời tiếng Anh
+    app.add_handler(MessageHandler(filters.ALL, tra_loi_nguoi_la))
     print("🚀 BOT ĐÃ KHỞI CHẠY VÀ ĐANG QUÉT TIẾN TRÌNH...")
     app.run_polling()
 
